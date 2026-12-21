@@ -1,7 +1,11 @@
+const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 
-const PAGE_URL = pathToFileURL(path.join(__dirname, '..', '..', 'schedule-dashboard.html')).href;
+// Pull request 4 moves the page to docs/index.html, so use that copy once it is there.
+const root = path.join(__dirname, '..', '..');
+const published = path.join(root, 'docs', 'index.html');
+const PAGE_URL = pathToFileURL(fs.existsSync(published) ? published : path.join(root, 'schedule-dashboard.html')).href;
 
 const upload = (name, content) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(content) });
 

@@ -1,6 +1,6 @@
 # Schedule dashboard tests
 
-These load `schedule-dashboard.html` in headless Chromium and use its file
+These load `schedule-dashboard.html` (or `docs/index.html`, once it moves there) in headless Chromium and use its file
 pickers. All data is synthetic. Never add a real project file here.
 
 ```bash
