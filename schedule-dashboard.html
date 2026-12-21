@@ -922,7 +922,7 @@ const msg = t => $('#loadMsg').innerHTML = t;
 async function loadLive(entries, remember) {
   const ok = [];
   for (const e of entries) {
-    try { const m = modelFrom(e.text, e.name); ST.lives = ST.lives.filter(x => !(x.dataDate === m.dataDate && x.code === m.code)); ST.lives.push(m); ok.push(e); }
+    try { const m = modelFrom(e.text, e.name); m.src = e; ST.lives = ST.lives.filter(x => !(x.dataDate === m.dataDate && x.code === m.code)); ST.lives.push(m); ok.push(e); }
     catch (err) { msg(`<span class="r">${esc(err.message)}</span>`); }
   }
   if (ST.lives.length) {
@@ -931,7 +931,10 @@ async function loadLive(entries, remember) {
     ST.lives = ST.lives.filter(l => l.code === latest.code);
   }
   $('#fnLive').textContent = ST.lives.map(l => l.file + ' (' + fmtD(l.dataDate) + ')').join(', ');
-  if (remember && ok.length) { const latest = ok[ok.length - 1]; await idb.put('live', { name: latest.name, text: latest.text }); }
+  // Save the update the dashboard shows (newest data date), whatever order the files came in. Only that one keeps its text.
+  const newest = ST.lives.slice().sort((a, b) => a.dataDate - b.dataDate).pop();
+  ST.lives.forEach(l => { if (l !== newest) delete l.src; });
+  if (remember && ok.length) await idb.put('live', { name: newest.src.name, text: newest.src.text });
   return ok.length;
 }
 async function loadBase(e, remember) {
