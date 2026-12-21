@@ -920,11 +920,14 @@ function modelFrom(text, name) { return buildModel(parseXER(text), name); }
 const msg = t => $('#loadMsg').innerHTML = t;
 
 async function loadLive(entries, remember) {
-  const ok = [];
-  for (const e of entries) {
-    try { const m = modelFrom(e.text, e.name); m.src = e; ST.lives = ST.lives.filter(x => !(x.dataDate === m.dataDate && x.code === m.code)); ST.lives.push(m); ok.push(e); }
+  const ok = [], models = [];
+  for (const [i, e] of entries.entries()) {
+    // Pause between files so the page can redraw and respond while several large updates load.
+    if (entries.length > 1) { msg(`Reading update ${i + 1} of ${entries.length}…`); await new Promise(r => setTimeout(r, 10)); }
+    try { const m = modelFrom(e.text, e.name); m.src = e; models.push(m); ok.push(e); }
     catch (err) { msg(`<span class="r">${esc(err.message)}</span>`); }
   }
+  for (const m of models) { ST.lives = ST.lives.filter(x => !(x.dataDate === m.dataDate && x.code === m.code)); ST.lives.push(m); }
   if (ST.lives.length) {
     const codes = {}; ST.lives.forEach(l => codes[l.code] = (codes[l.code] || 0) + 1);
     const latest = ST.lives.slice().sort((a, b) => a.dataDate - b.dataDate).pop();

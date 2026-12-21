@@ -1,0 +1,11 @@
+{
+  "name": "schedule-dashboard-tests",
+  "private": true,
+  "description": "Browser tests for schedule-dashboard.html",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0"
+  }
+}
