@@ -195,7 +195,7 @@ th.sort{cursor:pointer}th.sort:hover{color:var(--text)}
     <label>Near critical threshold (days)<input type="number" id="sNear" min="1" step="1"></label>
     <label>Trend history<select id="sHist"><option value="keep">Keep</option><option value="clear">Clear stored updates</option></select></label>
   </div>
-  <p class="hint">Leave contract dates blank to use the baseline start and finish. Contract amount defaults to the baseline's total budgeted cost.</p>
+  <p class="hint">A contract completion date entered here is used for the delay figure. Leave it blank to use the baseline finish. Leave contract start blank to use the baseline start. Contract amount defaults to the baseline's total budgeted cost.</p>
   <div class="actions" style="display:flex;justify-content:flex-end;margin-top:10px">
     <button class="btn" id="sCancel">Cancel</button>
     <button class="btn primary" id="sSave">Save</button>
@@ -227,6 +227,7 @@ const isoD = t => { if (t == null) return ''; const d = new Date(t); return d.ge
 const pct = (v, dp = 1) => v == null || !isFinite(v) ? '—' : (v * 100).toFixed(dp) + '%';
 const sgn = (v, dp = 1, suf = '') => v == null || !isFinite(v) ? '—' : (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(dp) + suf;
 const days = (a, b) => Math.round((a - b) / DAY);
+const calDays = (a, b) => { const x = new Date(a), y = new Date(b); return days(Date.UTC(x.getFullYear(), x.getMonth(), x.getDate()), Date.UTC(y.getFullYear(), y.getMonth(), y.getDate())); };
 const dayStr = d => d == null ? '—' : (d > 0 ? '+' : d < 0 ? '−' : '') + Math.abs(d) + ' d';
 const minOf = (arr, f) => { let m = Infinity; for (const x of arr) { const v = f(x); if (v != null && v < m) m = v; } return m; };
 const maxOf = (arr, f) => { let m = -Infinity; for (const x of arr) { const v = f(x); if (v != null && v > m) m = v; } return m; };
@@ -353,6 +354,20 @@ function longestPath(L) {
 
 function settingsFor(code) { return store.get('settings.' + code, {}); }
 
+// Contract completion: the Settings date wins, then the baseline finish, then whatever the live file offers.
+function contractFinish(S, bEnd, L, rows) {
+  const opts = [
+    [pd(S.finish), 'Settings date', 'g'],
+    [isFinite(bEnd) ? bEnd : null, 'baseline finish', 'b'],
+    [L.mustFin, 'must finish by date in live XER', 'a'],
+    [L.planEnd, 'project end date in live XER', 'a'],
+    [maxOf(rows, r => r.pe), 'latest planned finish in live XER', 'a']
+  ];
+  const [t, src, tag] = opts.find(o => o[0] != null && isFinite(o[0])) || [null, 'not available', 'a'];
+  return { t, src, tag };
+}
+const contractDelay = (ff, cFinish) => ff && isFinite(ff) && cFinish ? calDays(ff, cFinish) : null;
+
 function analyse(L, B, mode, light) {
   const DD = L.dataDate, bBy = B ? B.byCode : null;
   const costAvail = (B && B.totalCost > 0) || L.totalCost > 0;
@@ -377,9 +392,9 @@ function analyse(L, B, mode, light) {
   if (W <= 0) { rows.forEach(r => r.w = 1); W = rows.length || 1; }
   const S = settingsFor(L.code);
   const bStart = B ? minOf(B.tasks, t => t.as || t.es || t.ts) : null;
-  const bEnd = B ? maxOf(B.tasks, t => t.af || t.ef || t.te) : null;
+  const bEnd = B ? maxOf(B.tasks, t => t.af || t.ef || t.te) : -Infinity;
   const cStart = pd(S.start) || (isFinite(bStart) ? bStart : null) || L.planStart || minOf(rows, r => r.ps);
-  const cFinish = pd(S.finish) || (isFinite(bEnd) ? bEnd : null) || L.mustFin || L.planEnd || maxOf(rows, r => r.pe);
+  const cf = contractFinish(S, bEnd, L, rows), cFinish = cf.t;
   const ff = maxOf(rows, r => r.fFin);
   const planAt = (T, late) => { let s = 0; for (const r of rows) s += r.w * frac(T, late ? r.pls : r.ps, late ? r.ple : r.pe); return s / W; };
   const actAt = T => { let s = 0; for (const r of rows) if (r.t.pct > 0) s += r.w * r.t.pct * frac(T, r.as || r.rs, r.ae || r.re); return s / W; };
@@ -387,8 +402,8 @@ function analyse(L, B, mode, light) {
   const fcAt = T => { let s = 0; for (const r of rows) if (r.rs != null) s += r.w * (1 - r.t.pct) * frac(T, r.rs, r.re); return earned + s / W; };
   const planE = planAt(DD), planL = planAt(DD, true);
   const lp = longestPath(L);
-  const A = { L, B, DD, rows, W, useCost, costAvail, mode, cStart, cFinish, ff, earned, planE, planL,
-    spi: planE > 0 ? earned / planE : null, delay: cFinish && ff ? days(ff, cFinish) : null, lp, S };
+  const A = { L, B, DD, rows, W, useCost, costAvail, mode, cStart, cFinish, cSrc: cf.src, cTag: cf.tag, ff, earned, planE, planL,
+    spi: planE > 0 ? earned / planE : null, delay: contractDelay(ff, cFinish), lp, S };
   A.snap = {
     dd: DD, ff, delay: A.delay, spi: A.spi, act: earned, plan: planE, file: L.file,
     driver: lp.driver ? { code: lp.driver.code, name: lp.driver.name } : null, critN: lp.set.length,
@@ -553,6 +568,8 @@ function recompute() {
   ST.A = analyse(L, ST.base, ST.weight, false);
   snaps.push(ST.A.snap);
   ST.hist = mergeHistory(L.code, snaps);
+  // Stored updates may have been measured against an earlier contract date, so restate them all against the current one.
+  ST.hist.forEach(s => s.delay = contractDelay(s.ff, ST.A.cFinish));
   showIntake(false); render();
 }
 
@@ -612,6 +629,7 @@ function renderOverview(A) {
       ${slip == null ? '<div class="hint">Load more updates to see movement</div>' : `<div class="${slip > 0 ? 'r' : slip < 0 ? 'g' : 'm'}" style="font-size:12px;font-weight:600">${slip > 0 ? '▼ ' + slip + ' days slipped' : slip < 0 ? '▲ ' + (-slip) + ' days recovered' : 'No change'} this update</div>`}
       <div class="lbl">Forecast completion</div><div class="val ${late ? 'r' : ''}">${fmtD(A.ff)}</div>
       <div class="lbl">Contract completion</div><div class="val">${fmtD(A.cFinish)}</div>
+      <div style="margin-top:4px"><span class="tag ${A.cTag}" data-csrc>From ${esc(A.cSrc)}</span></div>
     </div>
     <div class="kpi ${spiC === 'r' ? 'red' : spiC === 'a' ? 'amber' : 'green'}">
       <div class="t"><span>Schedule performance</span></div>
@@ -630,7 +648,7 @@ function renderOverview(A) {
       <div class="t"><span>Contract</span></div>
       <div class="lbl" style="margin-top:0">Contract amount</div>
       <div class="val" style="font-size:18px;margin-bottom:8px">${amount > 0 ? Math.round(amount).toLocaleString('en-US') + ' <small class="m">' + esc(cur) + '</small>' : '<span class="m" style="font-size:12px">Set in Settings</span>'}</div>
-      <div class="kv"><span>Contract start</span><span>${fmtD(A.cStart)}</span><span>Contract finish</span><span>${fmtD(A.cFinish)}</span><span>Contract duration</span><span>${A.cStart && A.cFinish ? days(A.cFinish, A.cStart) + ' days' : '—'}</span></div>
+      <div class="kv"><span>Contract start</span><span>${fmtD(A.cStart)}</span><span>Contract finish</span><span>${fmtD(A.cFinish)}</span><span>Finish taken from</span><span>${esc(A.cSrc)}</span><span>Contract duration</span><span>${A.cStart && A.cFinish ? days(A.cFinish, A.cStart) + ' days' : '—'}</span></div>
     </div>
   </div>
   <div class="chips">
@@ -645,7 +663,7 @@ function renderOverview(A) {
       <div class="legend"><span><i style="background:var(--plan)"></i>Planned, early dates</span><span><i style="background:var(--plan2)"></i>Planned, late dates</span><span><i style="background:var(--blue)"></i>Actual</span><span><i style="background:var(--violet)"></i>Forecast</span></div>
     </div>
     <div class="stack">
-      <div class="panel"><div class="ph"><h3>Forecast delay over time</h3><span class="hint">days vs contract completion</span></div><div class="chart" id="cF"></div>
+      <div class="panel"><div class="ph"><h3>Forecast delay over time</h3><span class="hint">days vs contract completion (${esc(A.cSrc)})</span></div><div class="chart" id="cF"></div>
         ${h.length < 2 ? '<div class="hint">Load earlier updates (several live XERs) to build this trend. Each update you load is remembered on this device.</div>' : ''}</div>
       <div class="panel"><div class="ph"><h3>Work by status</h3><span class="hint">Click a part to filter</span></div>
         <div class="stbar">${st.c ? `<div data-st="TK_Complete" style="width:${st.c / N * 100}%;background:var(--green);color:#052e1f">${st.c / N > .06 ? pct(st.c / N, 0) : ''}</div>` : ''}${st.a ? `<div data-st="TK_Active" style="width:${st.a / N * 100}%;background:var(--blue);color:#05263a">${st.a / N > .06 ? pct(st.a / N, 0) : ''}</div>` : ''}${st.n ? `<div data-st="TK_NotStart" style="width:${st.n / N * 100}%;color:#a9b4cc">${st.n / N > .06 ? pct(st.n / N, 0) : ''}</div>` : ''}</div>
@@ -857,7 +875,7 @@ function renderMs(A) {
   el.innerHTML = `
   <div class="mini">
     <div class="panel"><div class="hint">Milestones</div><div class="big">${ms.length}</div><div class="hint">${ms.length - open.length} achieved, ${open.filter(m => m.varFin > 0).length} forecast late</div></div>
-    <div class="panel"><div class="hint">Delay to recover</div><div class="big ${A.delay > 0 ? 'r' : 'g'}">${A.delay == null ? '—' : Math.max(0, A.delay) + ' d'}</div><div class="hint">forecast vs contract completion</div></div>
+    <div class="panel"><div class="hint">Delay to recover</div><div class="big ${A.delay > 0 ? 'r' : 'g'}">${A.delay == null ? '—' : Math.max(0, A.delay) + ' d'}</div><div class="hint">forecast vs contract completion, ${fmtD(A.cFinish)} (${esc(A.cSrc)})</div></div>
     <div class="panel"><div class="hint">Required progress / week</div><div class="big ${factor > 1.1 ? 'r' : factor > 1 ? 'a' : 'g'}">${reqRate == null ? '—' : pct(reqRate, 2)}</div><div class="hint">to finish ${pct(remaining, 1)} left by contract date</div></div>
     <div class="panel"><div class="hint">Achieved progress / week</div><div class="big b">${achRate == null ? '—' : pct(achRate, 2)}</div><div class="hint">${esc(achSrc)}</div></div>
     <div class="panel"><div class="hint">Recovery factor</div><div class="big ${factor > 1.1 ? 'r' : factor > 1 ? 'a' : 'g'}">${factor == null ? '—' : factor.toFixed(2) + '×'}</div><div class="hint">required ÷ achieved rate</div></div>
