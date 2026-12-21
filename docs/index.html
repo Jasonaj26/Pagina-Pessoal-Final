@@ -560,16 +560,28 @@ function zoneStats(A) {
 }
 const varCol = v => v >= -0.005 ? 'var(--green)' : v >= -0.02 ? 'var(--amber)' : 'var(--red)';
 
+// Progress figures depend on the weighting, so each stored update keeps them for both.
+function snapshot(A) {
+  const s = A.snap; s.by = {};
+  for (const mode of ['cost', 'dur']) {
+    const a = mode === A.mode ? A : analyse(A.L, A.B, mode, true);
+    s.by[a.useCost ? 'cost' : 'dur'] = { spi: a.snap.spi, act: a.snap.act, plan: a.snap.plan };
+  }
+  return s;
+}
+
 function recompute() {
   if (!ST.lives.length) { showIntake(true); return; }
   ST.lives.sort((a, b) => a.dataDate - b.dataDate);
   const L = ST.lives[ST.lives.length - 1];
-  const snaps = ST.lives.slice(0, -1).map(m => analyse(m, ST.base, ST.weight, true).snap);
+  const snaps = ST.lives.slice(0, -1).map(m => snapshot(analyse(m, ST.base, ST.weight, true)));
   ST.A = analyse(L, ST.base, ST.weight, false);
-  snaps.push(ST.A.snap);
+  snaps.push(snapshot(ST.A));
   ST.hist = mergeHistory(L.code, snaps);
   // Stored updates may have been measured against an earlier contract date, so restate them all against the current one.
-  ST.hist.forEach(s => s.delay = contractDelay(s.ff, ST.A.cFinish));
+  // Progress comes from the weighting in use, and is left out where an update was stored without it.
+  const basis = ST.A.useCost ? 'cost' : 'dur';
+  ST.hist.forEach(s => Object.assign(s, { spi: null, act: null, plan: null }, s.by && s.by[basis], { delay: contractDelay(s.ff, ST.A.cFinish) }));
   showIntake(false); render();
 }
 
@@ -859,7 +871,7 @@ function renderMs(A) {
   // recovery
   const remaining = 1 - A.earned, wkLeft = A.cFinish ? (A.cFinish - DD) / (7 * DAY) : null;
   const reqRate = wkLeft > 0 ? remaining / wkLeft : null;
-  const prev8 = h.filter(s => s.dd < DD && s.dd >= DD - 120 * DAY)[0];
+  const prev8 = h.filter(s => s.act != null && s.dd < DD && s.dd >= DD - 120 * DAY)[0];
   let achRate = null, achSrc = '';
   if (prev8 && DD > prev8.dd) { achRate = (A.earned - prev8.act) / ((DD - prev8.dd) / (7 * DAY)); achSrc = 'from updates since ' + fmtDs(prev8.dd); }
   else { achRate = (A.earned - A.actAt(DD - 56 * DAY)) / 8; achSrc = 'last 8 weeks, from actual dates'; }
