@@ -560,16 +560,28 @@ function zoneStats(A) {
 }
 const varCol = v => v >= -0.005 ? 'var(--green)' : v >= -0.02 ? 'var(--amber)' : 'var(--red)';
 
+// Progress figures depend on the weighting, so each stored update keeps them for both.
+function snapshot(A) {
+  const s = A.snap; s.by = {};
+  for (const mode of ['cost', 'dur']) {
+    const a = mode === A.mode ? A : analyse(A.L, A.B, mode, true);
+    s.by[a.useCost ? 'cost' : 'dur'] = { spi: a.snap.spi, act: a.snap.act, plan: a.snap.plan };
+  }
+  return s;
+}
+
 function recompute() {
   if (!ST.lives.length) { showIntake(true); return; }
   ST.lives.sort((a, b) => a.dataDate - b.dataDate);
   const L = ST.lives[ST.lives.length - 1];
-  const snaps = ST.lives.slice(0, -1).map(m => analyse(m, ST.base, ST.weight, true).snap);
+  const snaps = ST.lives.slice(0, -1).map(m => snapshot(analyse(m, ST.base, ST.weight, true)));
   ST.A = analyse(L, ST.base, ST.weight, false);
-  snaps.push(ST.A.snap);
+  snaps.push(snapshot(ST.A));
   ST.hist = mergeHistory(L.code, snaps);
   // Stored updates may have been measured against an earlier contract date, so restate them all against the current one.
-  ST.hist.forEach(s => s.delay = contractDelay(s.ff, ST.A.cFinish));
+  // Progress comes from the weighting in use, and is left out where an update was stored without it.
+  const basis = ST.A.useCost ? 'cost' : 'dur';
+  ST.hist.forEach(s => Object.assign(s, { spi: null, act: null, plan: null }, s.by && s.by[basis], { delay: contractDelay(s.ff, ST.A.cFinish) }));
   showIntake(false); render();
 }
 
@@ -859,7 +871,7 @@ function renderMs(A) {
   // recovery
   const remaining = 1 - A.earned, wkLeft = A.cFinish ? (A.cFinish - DD) / (7 * DAY) : null;
   const reqRate = wkLeft > 0 ? remaining / wkLeft : null;
-  const prev8 = h.filter(s => s.dd < DD && s.dd >= DD - 120 * DAY)[0];
+  const prev8 = h.filter(s => s.act != null && s.dd < DD && s.dd >= DD - 120 * DAY)[0];
   let achRate = null, achSrc = '';
   if (prev8 && DD > prev8.dd) { achRate = (A.earned - prev8.act) / ((DD - prev8.dd) / (7 * DAY)); achSrc = 'from updates since ' + fmtDs(prev8.dd); }
   else { achRate = (A.earned - A.actAt(DD - 56 * DAY)) / 8; achSrc = 'last 8 weeks, from actual dates'; }
@@ -908,21 +920,25 @@ function modelFrom(text, name) { return buildModel(parseXER(text), name); }
 const msg = t => $('#loadMsg').innerHTML = t;
 
 async function loadLive(entries, remember) {
-  const read = [];
+  const ok = [], models = [];
   for (const [i, e] of entries.entries()) {
     // Pause between files so the page can redraw and respond while several large updates load.
     if (entries.length > 1) { msg(`Reading update ${i + 1} of ${entries.length}…`); await new Promise(r => setTimeout(r, 10)); }
-    try { read.push({ entry: e, model: modelFrom(e.text, e.name) }); }
+    try { const m = modelFrom(e.text, e.name); m.src = e; models.push(m); ok.push(e); }
     catch (err) { msg(`<span class="r">${esc(err.message)}</span>`); }
   }
-  for (const { model: m } of read) { ST.lives = ST.lives.filter(x => !(x.dataDate === m.dataDate && x.code === m.code)); ST.lives.push(m); }
-  const latest = ST.lives.slice().sort((a, b) => a.dataDate - b.dataDate).pop();
-  if (latest) ST.lives = ST.lives.filter(l => l.code === latest.code);
+  for (const m of models) { ST.lives = ST.lives.filter(x => !(x.dataDate === m.dataDate && x.code === m.code)); ST.lives.push(m); }
+  if (ST.lives.length) {
+    const codes = {}; ST.lives.forEach(l => codes[l.code] = (codes[l.code] || 0) + 1);
+    const latest = ST.lives.slice().sort((a, b) => a.dataDate - b.dataDate).pop();
+    ST.lives = ST.lives.filter(l => l.code === latest.code);
+  }
   $('#fnLive').textContent = ST.lives.map(l => l.file + ' (' + fmtD(l.dataDate) + ')').join(', ');
-  // Remember the latest update by data date, not whichever file was picked last.
-  const newest = read.find(x => x.model === latest);
-  if (remember && newest) await idb.put('live', { name: newest.entry.name, text: newest.entry.text });
-  return read.length;
+  // Save the update the dashboard shows (newest data date), whatever order the files came in. Only that one keeps its text.
+  const newest = ST.lives.slice().sort((a, b) => a.dataDate - b.dataDate).pop();
+  ST.lives.forEach(l => { if (l !== newest) delete l.src; });
+  if (remember && ok.length) await idb.put('live', { name: newest.src.name, text: newest.src.text });
+  return ok.length;
 }
 async function loadBase(e, remember) {
   try { ST.base = modelFrom(e.text, e.name); $('#fnBase').textContent = e.name + ' (' + ST.base.tasks.length.toLocaleString() + ' activities)'; if (remember) await idb.put('base', { name: e.name, text: e.text }); return true; }
