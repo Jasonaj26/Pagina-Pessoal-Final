@@ -908,19 +908,21 @@ function modelFrom(text, name) { return buildModel(parseXER(text), name); }
 const msg = t => $('#loadMsg').innerHTML = t;
 
 async function loadLive(entries, remember) {
-  const ok = [];
-  for (const e of entries) {
-    try { const m = modelFrom(e.text, e.name); ST.lives = ST.lives.filter(x => !(x.dataDate === m.dataDate && x.code === m.code)); ST.lives.push(m); ok.push(e); }
+  const read = [];
+  for (const [i, e] of entries.entries()) {
+    // Pause between files so the page can redraw and respond while several large updates load.
+    if (entries.length > 1) { msg(`Reading update ${i + 1} of ${entries.length}…`); await new Promise(r => setTimeout(r, 10)); }
+    try { read.push({ entry: e, model: modelFrom(e.text, e.name) }); }
     catch (err) { msg(`<span class="r">${esc(err.message)}</span>`); }
   }
-  if (ST.lives.length) {
-    const codes = {}; ST.lives.forEach(l => codes[l.code] = (codes[l.code] || 0) + 1);
-    const latest = ST.lives.slice().sort((a, b) => a.dataDate - b.dataDate).pop();
-    ST.lives = ST.lives.filter(l => l.code === latest.code);
-  }
+  for (const { model: m } of read) { ST.lives = ST.lives.filter(x => !(x.dataDate === m.dataDate && x.code === m.code)); ST.lives.push(m); }
+  const latest = ST.lives.slice().sort((a, b) => a.dataDate - b.dataDate).pop();
+  if (latest) ST.lives = ST.lives.filter(l => l.code === latest.code);
   $('#fnLive').textContent = ST.lives.map(l => l.file + ' (' + fmtD(l.dataDate) + ')').join(', ');
-  if (remember && ok.length) { const latest = ok[ok.length - 1]; await idb.put('live', { name: latest.name, text: latest.text }); }
-  return ok.length;
+  // Remember the latest update by data date, not whichever file was picked last.
+  const newest = read.find(x => x.model === latest);
+  if (remember && newest) await idb.put('live', { name: newest.entry.name, text: newest.entry.text });
+  return read.length;
 }
 async function loadBase(e, remember) {
   try { ST.base = modelFrom(e.text, e.name); $('#fnBase').textContent = e.name + ' (' + ST.base.tasks.length.toLocaleString() + ' activities)'; if (remember) await idb.put('base', { name: e.name, text: e.text }); return true; }
