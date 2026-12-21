@@ -89,11 +89,11 @@ cycle just shows one point.
 
 ## Offline HTML dashboard (any laptop or phone)
 
-`schedule-dashboard.html` is a single self-contained file: no Python, no
+`docs/index.html` is a single self-contained file: no Python, no
 install, no internet. Your XER files are read inside the browser and never
 leave the device.
 
-1. Open `schedule-dashboard.html` in any modern browser (Chrome, Edge,
+1. Open `docs/index.html` in any modern browser (Chrome, Edge,
    Safari, Firefox).
 2. Drop the **live** XER on the left and the **baseline** XER on the right.
    You can select several live XERs at once (e.g. every monthly update) to
@@ -109,7 +109,29 @@ status, longest path changes, progress by zone, data checks), Where we're
 behind, Drill down (searchable activity list with predecessors/successors),
 and Milestones, delay & recovery.
 
-On a phone: the simplest route is to host the file (e.g. GitHub Pages) and
-open the link. Parsing still happens on the phone. Android Chrome can also
-open the file directly from Downloads. iOS Files previews HTML without
-running scripts, so on iPhone use a hosted link.
+### On an iPhone
+
+Link: <https://jasonaj26.github.io/Pagina-Pessoal-Final/>
+
+The link works once GitHub Pages is switched on (one time only): repository
+**Settings > Pages > Build and deployment**, Source **Deploy from a branch**,
+Branch **main**, folder **/docs**, **Save**. Choose `/docs`, not `/ (root)`:
+the root would publish the older portfolio page in this repository instead.
+
+1. Save your XER files to the **Files** app (from Mail, tap and hold the
+   attachment, then **Save to Files**).
+2. Open the link in **Safari**, tap **Share**, then **Add to Home Screen**.
+3. Open the dashboard from the new icon and load your files there. Safari and
+   the icon keep separate saved files, and Safari can clear a site's saved
+   files after about a week without a visit, so stick to the icon.
+4. Tap **Live programme** and pick the current XER, then **Baseline
+   programme** and pick the baseline. To look around first, tap **Load demo
+   programme**.
+
+The page needs a connection to open. It is public, but it holds no programme
+data: your XER files are read on the phone and are not uploaded. Never commit
+an XER file to `docs/`, because everything in that folder is published.
+
+Opening the HTML file from the iPhone Files app does not work, because that
+preview does not run scripts. Android Chrome can open the file directly from
+Downloads, or use the same link.
