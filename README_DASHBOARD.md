@@ -104,6 +104,21 @@ leave the device.
 4. **Settings** sets contract dates, contract amount and currency per
    project. **Print / PDF** prints all four tabs.
 
+**Which contract completion date is used.** The headline delay is the forecast
+finish minus contract completion, in calendar days. Contract completion is the
+date entered in Settings. If that is blank, it is the latest finish in the
+baseline XER. With no baseline loaded either, it falls back to the project end
+date in the live XER and then to its latest planned finish. The Overview and
+Milestones tabs name the source in use. Changing the date restates every
+stored update, so the delay trend always compares like with like.
+
+A baseline finish is the planned finish, which may be earlier than the
+contractual completion date. Enter the contract date in Settings before
+quoting the delay figure as contractual.
+
+This page has been tested with generated demo XER files only, not with a real
+P6 export.
+
 Tabs: Overview (progress, delay, SPI, S-curve, forecast delay trend, work by
 status, longest path changes, progress by zone, data checks), Where we're
 behind, Drill down (searchable activity list with predecessors/successors),
